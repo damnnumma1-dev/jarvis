@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<meta name="theme-color" content="#020609">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>JARVIS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* JARVIS v4 – Helm-HUD mit formwandelnder WebGL-Partikelwolke.
+   Gehirn: Claude API (eigener Key, nur auf diesem Gerät). Ohren: Safari-Spracherkennung. Stimme: Systemstimmen. */
+:root{--bg:#020609;--ink:#d8f3ff;--mute:#5f8799;--glow:#5fe1ff;--glow2:#5fe1ff26;--line:#123044;--red:#ff4b2b;--panel:#061420c4;--e:0;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
+input,select{font:16px Inter,sans-serif;color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-state="off">
+
+<!-- ================= HUD-Rahmen (Helm) ================= -->
+<style>
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 46%,transparent 55%,#020609d9 100%)}
+.hex{position:fixed;inset:0;pointer-events:none;opacity:.16;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48.5' viewBox='0 0 28 48.5'%3E%3Cpath d='M14 0l14 8.1v16.2L14 32.4 0 24.3V8.1zM14 32.4v16.1' fill='none' stroke='%235fe1ff' stroke-width='.6'/%3E%3C/svg%3E");
+  -webkit-mask-image:radial-gradient(ellipse 70% 65% at 50% 46%,transparent 50%,#000 95%);mask-image:radial-gradient(ellipse 70% 65% at 50% 46%,transparent 50%,#000 95%)}
+.sweep{position:fixed;left:0;right:0;top:0;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,#5fe1ff,transparent);box-shadow:0 0 18px 2px #5fe1ff66;opacity:.0;animation:sweep 7s linear infinite}
+@keyframes sweep{0%{transform:translateY(-10px);opacity:0}5%{opacity:.55}60%{opacity:.25}100%{transform:translateY(100vh);opacity:0}}
+.frame{position:fixed;pointer-events:none;width:64px;height:64px;border:2px solid var(--glow);filter:drop-shadow(0 0 6px var(--glow));opacity:.8}
+.frame.tl{top:calc(10px + env(safe-area-inset-top));left:10px;border-right:0;border-bottom:0}
+.frame.tr{top:calc(10px + env(safe-area-inset-top));right:10px;border-left:0;border-bottom:0}
+.frame.bl{bottom:calc(10px + env(safe-area-inset-bottom));left:10px;border-right:0;border-top:0}
+.frame.br{bottom:calc(10px + env(safe-area-inset-bottom));right:10px;border-left:0;border-top:0}
+body[data-state=error] .frame{border-color:var(--red);filter:drop-shadow(0 0 8px var(--red))}
+</style>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="hex"></div><div class="vig"></div><div class="sweep"></div>
+<i class="frame tl"></i><i class="frame tr"></i><i class="frame bl"></i><i class="frame br"></i>
+
+<!-- ================= Oberfläche ================= -->
+<style>
+.ui{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;padding:calc(18px + env(safe-area-inset-top)) calc(22px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(22px + env(safe-area-inset-left));pointer-events:none}
+.ui>*{pointer-events:auto}
+.top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:16px}
+.brand{font:700 32px/1 Rajdhani,sans-serif;letter-spacing:.2em;text-shadow:0 0 20px var(--glow),0 0 2px #fff;position:relative}
+.brand small{display:block;font:600 13px Rajdhani,sans-serif;letter-spacing:.14em;color:var(--glow);margin-top:6px;text-shadow:none}
+.glitch{animation:glitch .45s steps(2) 1}
+@keyframes glitch{0%{text-shadow:3px 0 #ff2a6d,-3px 0 #05d9e8;transform:translate(2px,-1px)}25%{text-shadow:-4px 0 #ff2a6d,4px 0 #05d9e8;transform:translate(-3px,1px);clip-path:inset(20% 0 40% 0)}50%{text-shadow:2px 0 #ff2a6d,-2px 0 #05d9e8;clip-path:inset(60% 0 5% 0)}75%{transform:translate(1px,0);clip-path:none}100%{transform:none}}
+.tape{position:relative;height:40px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent);mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent);pointer-events:none}
+.tape .strip{position:absolute;top:0;left:50%;height:100%;white-space:nowrap;font:600 11px Rajdhani,sans-serif;color:var(--glow);letter-spacing:.1em}
+.tape .strip span{display:inline-block;width:60px;text-align:left;border-left:1px solid #5fe1ff88;padding:16px 0 0 4px;position:relative}
+.tape .strip span::before{content:"";position:absolute;left:29px;top:0;height:6px;border-left:1px solid #5fe1ff55}
+.tape::after{content:"";position:absolute;left:50%;top:0;border:6px solid transparent;border-top:8px solid var(--glow);transform:translateX(-50%);filter:drop-shadow(0 0 4px var(--glow))}
+.icons{display:flex;gap:8px}
+.ib{width:46px;height:46px;border-radius:4px;border:1px solid #5fe1ff55;background:#061420a8;display:grid;place-items:center;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);clip-path:polygon(0 0,80% 0,100% 20%,100% 100%,20% 100%,0 80%)}
+.ib svg{width:22px;height:22px;stroke:var(--glow);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ib[aria-pressed=false] svg{stroke:var(--mute)}
+.mid{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;min-height:0;pointer-events:none}
+@media(min-width:900px) and (orientation:landscape){.mid{grid-template-columns:auto minmax(0,1fr) minmax(0,420px)}}
+.side{display:flex;flex-direction:column;gap:14px;font:600 11px/1.5 Rajdhani,sans-serif;letter-spacing:.14em;color:var(--mute);padding-top:18px;width:150px}
+.side b{display:block;font:700 18px Rajdhani,sans-serif;color:var(--glow);letter-spacing:.06em;text-shadow:0 0 10px #5fe1ff66}
+.meter{height:110px;width:10px;border:1px solid #5fe1ff55;position:relative;margin-top:4px}
+.meter i{position:absolute;left:1px;right:1px;bottom:1px;height:calc(4% + var(--e) * 92%);background:linear-gradient(#fff,var(--glow));box-shadow:0 0 12px var(--glow);transition:height .1s}
+.stream{height:150px;overflow:hidden;font:500 10px/1.45 ui-monospace,Menlo,monospace;color:#5fe1ff66;letter-spacing:0;-webkit-mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent)}
+@media(max-width:899px),(orientation:portrait){.side{display:none}.mid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}}
+.center{position:relative;pointer-events:none}
+.status{position:absolute;left:0;right:0;bottom:6px;text-align:center;font:700 18px Rajdhani,sans-serif;letter-spacing:.32em;color:var(--glow);text-shadow:0 0 14px var(--glow);text-transform:uppercase}
+.status::before,.status::after{content:"";display:inline-block;width:42px;height:1px;background:var(--glow);vertical-align:middle;margin:0 14px;box-shadow:0 0 8px var(--glow)}
+body[data-state=error] .status{color:var(--red);text-shadow:0 0 14px var(--red)}
+.tgt{position:absolute;left:50%;top:46%;width:min(56vmin,440px);aspect-ratio:1;transform:translate(-50%,-50%) scale(calc(1 + var(--e) * .08));transition:transform .12s;pointer-events:none}
+.tgt i{position:absolute;width:34px;height:34px;border:2px solid #5fe1ffaa;filter:drop-shadow(0 0 5px var(--glow))}
+.tgt i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}.tgt i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}
+.tgt i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}.tgt i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}
+.tgt em{position:absolute;font:600 11px Rajdhani,sans-serif;letter-spacing:.16em;color:var(--glow);font-style:normal;opacity:.8}
+.tgt em.a{top:-20px;left:0}.tgt em.b{bottom:-20px;right:0}
+body[data-state=thinking] .tgt,body[data-state=searching] .tgt{animation:lock 1s ease-in-out infinite alternate}
+@keyframes lock{to{transform:translate(-50%,-50%) scale(.9)}}
+</style>
+<div class="ui">
+  <header class="top">
+    <div class="brand" id="brand">JARVIS<small id="clock">—</small></div>
+    <div class="tape" aria-hidden="true"><div class="strip" id="strip"></div></div>
+    <div class="icons">
+      <button class="ib" id="histBtn" aria-label="Verlauf"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+      <button class="ib" id="muteBtn" aria-label="Stimme an oder aus" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+      <button class="ib" id="setBtn" aria-label="Einstellungen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+    </div>
+  </header>
+
+  <div class="mid">
+    <div class="side" aria-hidden="true">
+      <div>ENERGIE<div class="meter"><i></i></div></div>
+      <div>FORM<b id="shapeName">—</b></div>
+      <div>LATENZ<b id="lat">— ms</b></div>
+      <div>TOKENS<b id="tok">0</b></div>
+      <div>GEDÄCHTNIS<b id="memCount">0</b></div>
+      <div class="stream" id="stream"></div>
+    </div>
+    <div class="center">
+      <div class="tgt" aria-hidden="true"><i></i><i></i><i></i><i></i><em class="a" id="tgtA">ZIEL ERFASST</em><em class="b" id="tgtB">00.000</em></div>
+      <div class="status" id="status">Standby</div>
+    </div>
+
+<style>
+.holos{position:relative;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 4px 12px;display:flex;flex-direction:column;gap:14px;perspective:1200px;pointer-events:auto}
+@media(max-width:899px),(orientation:portrait){.holos{max-height:38vh}.holos:empty{display:none}}
+.holo{position:relative;flex:none;padding:16px 18px 18px;border:1px solid #5fe1ff5c;
+  background:linear-gradient(160deg,#5fe1ff1c,#5fe1ff04 65%),var(--panel);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,22px 100%,0 calc(100% - 22px));
+  box-shadow:0 0 0 1px #5fe1ff14 inset;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden;
+  animation:holoIn .9s cubic-bezier(.16,.9,.2,1) both;transform-origin:left center}
+.holo .scan{position:absolute;left:0;right:0;top:0;height:45%;pointer-events:none;background:linear-gradient(transparent,#5fe1ff33 50%,transparent);animation:scan 1.6s ease-in-out .15s 1 both}
+.holo .lines{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(transparent 0 3px,#5fe1ff09 3px 4px)}
+.holo .edge{position:absolute;left:0;top:0;width:3px;height:100%;background:var(--glow);box-shadow:0 0 12px var(--glow)}
+@keyframes holoIn{0%{opacity:0;transform:rotateY(-42deg) translateX(80px) scale(.88);filter:blur(10px) brightness(2.2)}
+  55%{opacity:1;filter:blur(0) brightness(1.5)}62%{opacity:.35}70%{opacity:1}76%{opacity:.6}82%{opacity:1}100%{opacity:1;transform:none;filter:none}}
+@keyframes scan{from{transform:translateY(-100%)}to{transform:translateY(240%)}}
+.hh{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;position:relative}
+.hh div{flex:1}
+.hh h3{margin:0;font:700 25px/1.1 Rajdhani,sans-serif;letter-spacing:.03em}
+.hh small{display:block;color:var(--glow);font:700 12px Rajdhani,sans-serif;letter-spacing:.22em;text-transform:uppercase}
+.x{border:0;background:none;color:var(--mute);min-width:38px;min-height:38px;border-radius:8px;font-size:16px}
+.it{opacity:0;animation:itIn .5s ease-out both;animation-delay:calc(.4s + var(--i,0) * 110ms)}
+@keyframes itIn{from{opacity:0;transform:translateX(-14px);filter:blur(3px)}to{opacity:1;transform:none;filter:none}}
+.holo ul,.holo ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px;position:relative}
+.holo ul li{padding-left:20px;position:relative}
+.holo ul li::before{content:"";position:absolute;left:3px;top:.6em;width:7px;height:7px;background:var(--glow);transform:rotate(45deg);box-shadow:0 0 10px var(--glow)}
+.holo ol{counter-reset:s}.holo ol li{counter-increment:s;display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:start}
+.holo ol li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--glow);font:700 16px Rajdhani,sans-serif;color:var(--glow);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.holo p{margin:0 0 8px;position:relative}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;position:relative}
+.stat{border-left:2px solid var(--glow);padding:4px 0 4px 12px}
+.stat b{display:block;font:700 clamp(24px,3.2vw,38px)/1.05 Rajdhani,sans-serif;color:var(--glow);overflow-wrap:anywhere;text-shadow:0 0 16px #5fe1ff80}
+.stat span{font-size:14px;color:var(--mute)}
+.bars{display:flex;flex-direction:column;gap:10px;position:relative}
+.brow{display:grid;grid-template-columns:minmax(0,8em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.brow .tr{height:12px;background:#5fe1ff14;overflow:hidden}
+.brow .tr i{display:block;height:100%;width:0;background:repeating-linear-gradient(90deg,var(--glow) 0 6px,transparent 6px 8px);box-shadow:0 0 12px var(--glow);transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.brow em{font:700 15px Rajdhani,sans-serif;font-style:normal;white-space:nowrap}
+.scroll{overflow-x:auto;position:relative}
+.holo table{border-collapse:collapse;width:100%;font-size:14px}
+.holo th{font:700 14px Rajdhani,sans-serif;letter-spacing:.06em;color:var(--glow);text-align:left;padding:6px 10px;border-bottom:1px solid var(--glow)}
+.holo td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--glow);color:var(--glow);text-decoration:none;font:700 16px Rajdhani,sans-serif;letter-spacing:.06em;position:relative}
+.src{margin-top:10px;font-size:12px;color:var(--mute);position:relative}
+.src a{color:var(--mute)}
+</style>
+    <section class="holos" id="holos" aria-live="polite"></section>
+  </div>
+
+<style>
+.subs{text-align:center;padding:2px 10px 4px;min-height:62px}
+.subs .you{color:var(--mute);font-size:15px;min-height:22px}
+.subs .ai{font:600 clamp(18px,2.5vw,22px)/1.35 Rajdhani,sans-serif;letter-spacing:.03em;max-width:46em;margin:2px auto 0;text-shadow:0 0 12px #5fe1ff66}
+.ctrl{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px}
+.spec{display:flex;align-items:flex-end;gap:3px;height:36px;justify-content:flex-end;pointer-events:none}
+.spec.r{justify-content:flex-start}
+.spec i{width:4px;height:8%;background:var(--glow);box-shadow:0 0 6px var(--glow);opacity:.75;transition:height .08s}
+.mic{width:80px;height:80px;border:2px solid var(--glow);background:radial-gradient(circle,#5fe1ff44,#5fe1ff06 70%);display:grid;place-items:center;box-shadow:0 0 30px #5fe1ff44;clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%);transition:transform .15s}
+.mic svg{width:32px;height:32px;stroke:var(--glow);fill:none;stroke-width:2;stroke-linecap:round}
+.mic:active{transform:scale(.93)}
+body[data-state=listening] .mic{background:radial-gradient(circle,#7dffd6cc,#5fe1ff22 70%);animation:blink 1s ease-in-out infinite}
+body[data-state=listening] .mic svg{stroke:#02150f}
+@keyframes blink{50%{filter:brightness(1.4)}}
+.row2{display:flex;justify-content:center;gap:10px;margin-top:10px}
+.typer{display:none;flex:1;max-width:640px;gap:8px}
+.typer.on{display:flex}
+.typer input{flex:1;min-height:50px;padding:0 18px;border:1px solid #5fe1ff55;background:#061420d0;-webkit-user-select:text;user-select:text;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+.typer button{min-height:50px;padding:0 18px;border:0;background:var(--glow);color:var(--bg);font:700 16px Rajdhani,sans-serif;letter-spacing:.1em}
+</style>
+  <div class="subs" aria-live="polite"><div class="you" id="subYou"></div><div class="ai" id="subAi"></div></div>
+  <div>
+    <div class="ctrl">
+      <div class="spec" id="specL" aria-hidden="true"></div>
+      <button class="mic" id="micBtn" aria-label="Sprechen"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <div class="spec r" id="specR" aria-hidden="true"></div>
+    </div>
+    <div class="row2">
+      <button class="ib" id="kbBtn" aria-label="Tippen statt sprechen"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></button>
+      <form class="typer" id="typer" autocomplete="off"><input id="tin" placeholder="Nachricht an Jarvis …" enterkeyhint="send" aria-label="Nachricht"><button>SENDEN</button></form>
+    </div>
+  </div>
+</div>
+
+<!-- ================= Verlauf ================= -->
+<style>
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:#04101af2;border-left:1px solid var(--line);z-index:20;transform:translateX(100%);transition:transform .35s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.drawer.open{transform:none}
+.drawer h2{margin:0;font:700 24px Rajdhani,sans-serif;letter-spacing:.12em;flex:1}
+.dh{display:flex;align-items:center;margin-bottom:10px}
+.hist{overflow-y:auto;display:flex;flex-direction:column;gap:10px;-webkit-user-select:text;user-select:text}
+.m{padding:10px 14px;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.m.me{align-self:flex-end;background:#5fe1ff22}
+.m.ai{align-self:flex-start;border:1px solid var(--line)}
+.m.sys{align-self:center;color:var(--mute);font-size:13px;text-align:center}
+</style>
+<aside class="drawer" id="drawer" aria-label="Verlauf">
+  <div class="dh"><h2>VERLAUF</h2><button class="x" id="histClose" aria-label="Schließen">✕</button></div>
+  <div class="hist" id="hist"><p class="m sys">Noch kein Gespräch.</p></div>
+</aside>
+
+<!-- ================= Einstellungen ================= -->
+<style>
+.modal{position:fixed;inset:0;z-index:30;background:#000b;display:none;place-items:center;padding:16px}
+.modal.open{display:grid}
+.sheet{width:min(560px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;background:#051019;border:1px solid var(--line);padding:22px;box-shadow:0 0 60px #5fe1ff22;-webkit-user-select:text;user-select:text}
+.sheet h2{margin:0 0 4px;font:700 26px Rajdhani,sans-serif;letter-spacing:.12em}
+.f{display:flex;flex-direction:column;gap:6px;margin:16px 0}
+.f label{font:700 14px Rajdhani,sans-serif;letter-spacing:.12em;color:var(--glow)}
+.f input,.f select{min-height:48px;padding:0 14px;border:1px solid var(--line);background:#0a1a26}
+.f .h{font-size:13px;color:var(--mute)}
+.f .h a{color:var(--glow)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;border-top:1px solid var(--line)}
+.sw{appearance:none;-webkit-appearance:none;width:52px;height:30px;border-radius:15px;background:#1a3445;position:relative;flex:none;transition:background .2s;cursor:pointer}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw:checked{background:var(--glow)}.sw:checked::after{transform:translateX(22px)}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.btn{min-height:48px;padding:0 20px;border:1px solid var(--glow);background:none;color:var(--glow);font:700 16px Rajdhani,sans-serif;letter-spacing:.1em}
+.btn.pri{background:var(--glow);color:var(--bg)}
+.btn.dng{border-color:var(--red);color:var(--red)}
+.memlist{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.memlist li{display:flex;align-items:center;gap:8px}.memlist li span{flex:1}
+</style>
+<div class="modal" id="setModal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sheet">
+    <h2 id="setTitle">EINSTELLUNGEN</h2>
+    <div class="f"><label for="sKey">CLAUDE API-KEY</label>
+      <input id="sKey" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+      <div class="h">Bleibt nur auf diesem Gerät gespeichert. Key erstellen: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a></div></div>
+    <div class="f"><label for="sName">WIE SOLL JARVIS DICH NENNEN?</label><input id="sName" placeholder="Sir"></div>
+    <div class="f"><label for="sModel">GEHIRN</label>
+      <select id="sModel">
+        <option value="claude-sonnet-5-5">Sonnet 5.5 – schlau & schnell (empfohlen)</option>
+        <option value="claude-haiku-5-5">Haiku 5.5 – blitzschnell & günstig</option>
+        <option value="claude-opus-5-5">Opus 5.5 – maximal schlau, teurer</option>
+      </select></div>
+    <div class="f"><label for="sVoice">STIMME</label><select id="sVoice"></select>
+      <div class="h">Schönere Stimmen: iPad-Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → eine „Premium“-Stimme laden.</div></div>
+    <div class="f"><label for="sRate">SPRECHTEMPO</label><input id="sRate" type="range" min="0.8" max="1.3" step="0.05"></div>
+    <div class="row"><span>Gesprächsmodus <small style="color:var(--mute)">– hört nach jeder Antwort wieder zu</small></span><input type="checkbox" class="sw" id="sConv"></div>
+    <div class="row"><span>Websuche (Wetter, News, Aktuelles)</span><input type="checkbox" class="sw" id="sWeb"></div>
+    <div class="row"><span>Sound-Effekte</span><input type="checkbox" class="sw" id="sFx"></div>
+    <div class="f"><label>GEDÄCHTNIS</label><ul class="memlist" id="memList"></ul></div>
+    <div class="btns"><button class="btn pri" id="sSave">SPEICHERN</button><button class="btn" id="sTest">STIMME TESTEN</button><button class="btn dng" id="sForget">ALLES VERGESSEN</button></div>
+  </div>
+</div>
+
+<!-- ================= Aktivierung ================= -->
+<style>
+.boot{position:fixed;inset:0;z-index:40;background:#020609e6;display:grid;place-items:center;padding:24px;transition:opacity 1s,visibility 1s;text-align:center}
+.boot.off{opacity:0;visibility:hidden}
+.boot h1{margin:0 0 6px;font:700 clamp(44px,9vw,86px)/1 Rajdhani,sans-serif;letter-spacing:.3em;text-shadow:0 0 30px var(--glow),0 0 2px #fff;padding-left:.3em}
+.boot .sub{font:600 14px Rajdhani,sans-serif;letter-spacing:.3em;color:var(--glow);margin-bottom:34px}
+.go{min-height:60px;padding:0 38px;border:2px solid var(--glow);background:#5fe1ff1c;color:var(--ink);font:700 20px Rajdhani,sans-serif;letter-spacing:.28em;box-shadow:0 0 34px #5fe1ff55;clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px);animation:blink 2s ease-in-out infinite}
+.setup{width:min(440px,92vw);text-align:left;margin:0 auto 22px}
+.setup p{color:var(--mute);font-size:15px;margin:0 0 6px}
+.setup ol{color:var(--mute);font-size:14px;padding-left:20px;margin:6px 0 0}
+.setup a{color:var(--glow)}
+.bootlog{position:fixed;left:calc(24px + env(safe-area-inset-left));bottom:calc(24px + env(safe-area-inset-bottom));z-index:41;font:600 13px/1.7 Rajdhani,monospace;color:var(--glow);white-space:pre;pointer-events:none;text-shadow:0 0 8px #5fe1ff88;transition:opacity 1s}
+</style>
+<div class="boot" id="boot">
+  <div>
+    <h1>JARVIS</h1><div class="sub">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
+    <div class="setup" id="setup" hidden>
+      <p>Zum Start braucht Jarvis deinen Claude-API-Key:</p>
+      <div class="f" style="margin:10px 0"><input id="bKey" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="API-Key"></div>
+      <ol><li><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> öffnen und anmelden</li><li>Unter „Billing“ Guthaben aufladen (z. B. 5 €)</li><li>„API Keys“ → „Create Key“, kopieren und hier einfügen</li></ol>
+    </div>
+    <button class="go" id="goBtn">SYSTEME AKTIVIEREN</button>
+  </div>
+</div>
+<pre class="bootlog" id="bootlog" aria-hidden="true"></pre>
+
+<script>
+{
+/* ===================== Grundlagen ===================== */
+const $ = s => document.querySelector(s);
+const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = {
+  get(k, d){ try { const v = localStorage.getItem('jarvis.' + k); return v == null ? d : JSON.parse(v); } catch(e){ return d; } },
+  set(k, v){ try { localStorage.setItem('jarvis.' + k, JSON.stringify(v)); } catch(e){} }
+};
+const cfg = Object.assign({key:'', name:'', model:'claude-sonnet-5-5', voice:'', rate:1, conv:true, web:true, fx:true, mute:false}, store.get('cfg', {}));
+let memory = store.get('memory', []);
+let convo = [], timers = [], state = 'off', busy = false, webOK = true, tokens = store.get('tokens', 0);
+
+const STATUS = {off:'Standby', idle:'Bereit', listening:'Ich höre zu', thinking:'Analysiere', searching:'Durchsuche das Netz', speaking:'Spreche', error:'Störung'};
+function setState(s, label){
+  if (s !== state) { const b = $('#brand'); b.classList.remove('glitch'); void b.offsetWidth; b.classList.add('glitch'); }
+  state = s; document.body.dataset.state = s; $('#status').textContent = label || STATUS[s] || '';
+}
+
+/* ===================== Sound-Effekte ===================== */
+let ac = null;
+function fx(kind){
+  if (!cfg.fx) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.connect(g); g.connect(ac.destination);
+    const P = {boot:[60,900,1.6,'sawtooth',.06], on:[660,990,.16,'sine',.12], off:[880,520,.16,'sine',.1], holo:[1500,2400,.08,'triangle',.05], morph:[200,700,.5,'sine',.06], done:[520,1040,.22,'sine',.09], alarm:[880,880,.45,'square',.07]}[kind];
+    o.type = P[3]; o.frequency.setValueAtTime(P[0], t); o.frequency.exponentialRampToValueAtTime(P[1], t + P[2]);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(P[4], t + .02); g.gain.exponentialRampToValueAtTime(0.0001, t + P[2]);
+    o.start(t); o.stop(t + P[2] + .05);
+  } catch(e){}
+}
+
+/* ===================== WebGL-Partikel-Engine ===================== */
+const SHAPES = {kugel:'KUGEL', erde:'ERDE', galaxie:'GALAXIE', helix:'DNA-HELIX', atom:'ATOM', herz:'HERZ', wuerfel:'WÜRFEL', welle:'WELLE', saturn:'PLANET', text:'SCHRIFT'};
+const viz = {energy:0, target:0, pulse:0, spin:.0035, rotY:0, shape:'kugel', ok:false};
+{
+  const cv = $('#gl'), gl = cv.getContext('webgl', {antialias:false, alpha:false, premultipliedAlpha:false});
+  const N = (innerWidth * innerHeight > 1000000) ? 14000 : 10000, DUST = 1400;
+  let W = 1, H = 1, dpr = 1;
+  const R = Math.random;
+  // ---------- Formen ----------
+  function sphere(a, i0, n, r, jit){ const g = Math.PI * (3 - Math.sqrt(5));
+    for (let k = 0; k < n; k++) { const y = 1 - (k / Math.max(1, n - 1)) * 2, rr = Math.sqrt(1 - y * y), th = g * k, s = r * (1 + (R() - .5) * jit);
+      a[(i0+k)*3] = Math.cos(th) * rr * s; a[(i0+k)*3+1] = y * s; a[(i0+k)*3+2] = Math.sin(th) * rr * s; } }
+  function ball(a, i0, n, r){ for (let k = 0; k < n; k++) { const u = R(), v = R(), th = u * 6.283, ph = Math.acos(2 * v - 1), s = r * Math.cbrt(R());
+      a[(i0+k)*3] = Math.sin(ph) * Math.cos(th) * s; a[(i0+k)*3+1] = Math.cos(ph) * s; a[(i0+k)*3+2] = Math.sin(ph) * Math.sin(th) * s; } }
+  function textPts(str){
+    const c = document.createElement('canvas'); c.width = 1400; c.height = 320; const x = c.getContext('2d');
+    let fs = 250; x.font = `700 ${fs}px Rajdhani, Inter, sans-serif`; const w = x.measureText(str).width;
+    if (w > 1320) { fs = fs * 1320 / w; x.font = `700 ${fs}px Rajdhani, Inter, sans-serif`; }
+    x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(str, 700, 165);
+    const d = x.getImageData(0, 0, 1400, 320).data, pts = []; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let y = 0; y < 320; y += 2) for (let xx = 0; xx < 1400; xx += 2) if (d[(y * 1400 + xx) * 4 + 3] > 128) {
+      pts.push(xx, y); x0 = Math.min(x0, xx); x1 = Math.max(x1, xx); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return {pts, cx:(x0 + x1) / 2, cy:(y0 + y1) / 2, w:x1 - x0, h:y1 - y0};
+  }
+  function gen(name, txt){
+    const a = new Float32Array(N * 3);
+    if (name === 'text') {
+      const T = textPts(String(txt || '?').slice(0, 14));
+      if (T.pts.length < 4) return gen('kugel');
+      const s = Math.min(3.1 / Math.max(T.w, 1), 1.25 / Math.max(T.h, 1));
+      for (let i = 0; i < N; i++) { const k = (R() * T.pts.length / 2 | 0) * 2;
+        a[i*3] = (T.pts[k] - T.cx + (R() - .5) * 2.2) * s; a[i*3+1] = -(T.pts[k+1] - T.cy + (R() - .5) * 2.2) * s; a[i*3+2] = (R() - .5) * .16; }
+      return a;
+    }
+    if (name === 'galaxie') {
+      const core = N * .18 | 0; ball(a, 0, core, .28);
+      for (let i = core; i < N; i++) { const arm = i % 3, r = .15 + Math.pow(R(), .7) * 1.55, sp = (R() - .5) * .55 / (r + .3);
+        const an = r * 3.3 + arm * 2.094 + sp; a[i*3] = Math.cos(an) * r; a[i*3+2] = Math.sin(an) * r; a[i*3+1] = (R() - .5) * .14 * (1.8 - r); }
+      return a;
+    }
+    if (name === 'helix') {
+      const rungs = N * .22 | 0;
+      for (let i = 0; i < N - rungs; i++) { const t = R(), s = i % 2, an = t * 6.283 * 2.6 + s * Math.PI, y = (t - .5) * 2.8;
+        a[i*3] = Math.cos(an) * .55 + (R() - .5) * .05; a[i*3+1] = y; a[i*3+2] = Math.sin(an) * .55 + (R() - .5) * .05; }
+      for (let i = N - rungs; i < N; i++) { const step = (R() * 26 | 0) / 26, an = step * 6.283 * 2.6, y = (step - .5) * 2.8, u = R() * 2 - 1;
+        a[i*3] = Math.cos(an) * .55 * u; a[i*3+1] = y; a[i*3+2] = Math.sin(an) * .55 * u; }
+      return a;
+    }
+    if (name === 'atom') {
+      const nuc = N * .22 | 0; ball(a, 0, nuc, .22);
+      const axes = [[1,0,0,.0],[0,0,1,1.05],[1,0,0,-1.05]];
+      for (let i = nuc; i < N; i++) { const o = i % 3, an = R() * 6.283, r = 1.15 + (R() - .5) * .05;
+        let x = Math.cos(an) * r, y = Math.sin(an) * r * .38, z = 0; const q = [0, 1.05, -1.05][o];
+        const xr = x * Math.cos(q) - z * Math.sin(q), zr = x * Math.sin(q) + z * Math.cos(q);
+        a[i*3] = xr; a[i*3+1] = y; a[i*3+2] = zr + (R() - .5) * .04;
+        if (o === 0) { a[i*3+1] = (R() - .5) * .04; a[i*3+2] = Math.sin(an) * r * .38; } }
+      return a;
+    }
+    if (name === 'herz') {
+      for (let i = 0; i < N; i++) { const t = R() * 6.283, f = Math.sqrt(R()) * (R() < .55 ? 1 : .985);
+        const x = 16 * Math.pow(Math.sin(t), 3), y = 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+        a[i*3] = x / 17 * f * 1.15; a[i*3+1] = (y / 17 + .1) * f * 1.15; a[i*3+2] = (R() - .5) * .5 * Math.sqrt(1 - f * f + .02); }
+      return a;
+    }
+    if (name === 'wuerfel') {
+      for (let i = 0; i < N; i++) { const s = .85, edge = R() < .4; let p = [(R()*2-1)*s, (R()*2-1)*s, (R()*2-1)*s];
+        const ax = R() * 3 | 0; p[ax] = (R() < .5 ? -1 : 1) * s;
+        if (edge) { const ax2 = (ax + 1 + (R() * 2 | 0)) % 3; p[ax2] = (R() < .5 ? -1 : 1) * s; }
+        a[i*3] = p[0]; a[i*3+1] = p[1]; a[i*3+2] = p[2]; }
+      return a;
+    }
+    if (name === 'welle') {
+      for (let i = 0; i < N; i++) { const x = (R() * 2 - 1) * 1.7, z = (R() * 2 - 1) * 1.2;
+        a[i*3] = x; a[i*3+2] = z; a[i*3+1] = .28 * Math.sin(x * 3.2) * Math.cos(z * 2.6) + .12 * Math.sin(x * 7 + z * 3); }
+      return a;
+    }
+    if (name === 'saturn') {
+      const pl = N * .45 | 0; sphere(a, 0, pl, .62, .02);
+      for (let i = pl; i < N; i++) { const an = R() * 6.283, r = .9 + Math.pow(R(), .8) * .65;
+        a[i*3] = Math.cos(an) * r; a[i*3+1] = (R() - .5) * .03; a[i*3+2] = Math.sin(an) * r; }
+      return a;
+    }
+    if (name === 'erde') {
+      const pl = N * .78 | 0;
+      for (let k = 0; k < pl; k++) { const lat = (R() - .5) * Math.PI, lon = R() * 6.283, grid = R() < .3;
+        const la = grid ? Math.round(lat / .2618) * .2618 : lat, lo = (!grid || R() < .5) ? lon : Math.round(lon / .5236) * .5236, r = .95;
+        a[k*3] = Math.cos(la) * Math.cos(lo) * r; a[k*3+1] = Math.sin(la) * r; a[k*3+2] = Math.cos(la) * Math.sin(lo) * r; }
+      for (let i = pl; i < N; i++) { const an = R() * 6.283, r = 1.32;
+        a[i*3] = Math.cos(an) * r; a[i*3+1] = Math.sin(an) * r * .25; a[i*3+2] = Math.sin(an) * r; }
+      return a;
+    }
+    sphere(a, 0, N, 1, .05); return a;
+  }
+  // ---------- Shader ----------
+  const VS = `attribute vec3 aA;attribute vec3 aB;attribute float aR;
+  uniform float uMix,uTime,uEnergy,uSize,uScale,uRotY,uTilt,uDist,uAspect,uF;uniform vec2 uOff;varying float vA;
+  void main(){float d=clamp(uMix*1.7-aR*.7,0.,1.);d=d*d*(3.-2.*d);vec3 p=mix(aA,aB,d);
+  float tr=sin(d*3.14159);float an=tr*3.2*(aR-.5);float c=cos(an),s=sin(an);p.xz=vec2(c*p.x-s*p.z,s*p.x+c*p.z);
+  p+=tr*.45*vec3(aR-.5,fract(aR*7.31)-.5,fract(aR*13.7)-.5);
+  p+=uEnergy*.075*vec3(sin(p.y*7.+uTime*3.1+aR*6.28),sin(p.z*6.+uTime*2.6+aR*3.),cos(p.x*7.+uTime*3.4));
+  p*=uScale;float cy=cos(uRotY),sy=sin(uRotY);p=vec3(cy*p.x+sy*p.z,p.y,-sy*p.x+cy*p.z);
+  float ct=cos(uTilt),st=sin(uTilt);p=vec3(p.x,ct*p.y-st*p.z,st*p.y+ct*p.z);
+  float z=uDist-p.z;gl_Position=vec4(p.x*uF/uAspect+uOff.x*z,p.y*uF+uOff.y*z,0.,z);
+  gl_PointSize=uSize*(.5+aR*.95)/z;vA=(.4+.6*aR)*clamp((uDist+1.7-z)/3.,.22,1.);}`;
+  const FS = `precision mediump float;uniform vec3 uCol;uniform float uAlpha;varying float vA;
+  void main(){vec2 c=gl_PointCoord-.5;float r2=dot(c,c);if(r2>.25)discard;
+  float core=exp(-r2*110.);float a=(exp(-r2*16.)*.5+core)*vA*uAlpha;gl_FragColor=vec4(mix(uCol,vec3(1.),core*.55)*a,1.);}`;
+  if (gl) {
+    const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    try {
+      const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
+      const U = n => gl.getUniformLocation(pr, n), L = {A:gl.getAttribLocation(pr, 'aA'), B:gl.getAttribLocation(pr, 'aB'), R:gl.getAttribLocation(pr, 'aR')};
+      const u = {}; ['uMix','uTime','uEnergy','uSize','uScale','uRotY','uTilt','uDist','uAspect','uF','uCol','uAlpha','uOff'].forEach(n => u[n] = U(n));
+      const buf = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); return b; };
+      const rnd = new Float32Array(N).map(() => R());
+      let A = new Float32Array(N * 3), B = gen('kugel'); // Start: alles in einem Punkt
+      const bA = buf(A), bB = buf(B), bR = buf(rnd);
+      const dA = new Float32Array(DUST * 3).map((_, i) => (R() - .5) * (i % 3 === 0 ? 8 : i % 3 === 1 ? 5 : 3) - (i % 3 === 2 ? 1 : 0));
+      const bDust = buf(dA), bDustR = buf(new Float32Array(DUST).map(() => R() * .6));
+      let mix = 0, mixT0 = 0, mixDur = 2600, textMode = false, txt = '';
+      const cur = () => { const out = new Float32Array(N * 3);
+        for (let i = 0; i < N; i++) { let d = Math.min(1, Math.max(0, mix * 1.7 - rnd[i] * .7)); d = d * d * (3 - 2 * d);
+          for (let k = 0; k < 3; k++) out[i*3+k] = A[i*3+k] + (B[i*3+k] - A[i*3+k]) * d; } return out; };
+      viz.morph = (name, text) => {
+        if (!SHAPES[name]) name = 'kugel';
+        if (name === viz.shape && (name !== 'text' || text === txt)) return;
+        A = cur(); B = gen(name, text); txt = text || ''; textMode = name === 'text';
+        gl.bindBuffer(gl.ARRAY_BUFFER, bA); gl.bufferData(gl.ARRAY_BUFFER, A, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, bB); gl.bufferData(gl.ARRAY_BUFFER, B, gl.DYNAMIC_DRAW);
+        mix = 0; mixT0 = performance.now(); mixDur = 1900; viz.shape = name;
+        $('#shapeName').textContent = name === 'text' ? '„' + txt + '“' : SHAPES[name]; viz.pulse = .8; fx('morph');
+      };
+      const bind = (bPos, bPos2, bRnd) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, bPos); gl.enableVertexAttribArray(L.A); gl.vertexAttribPointer(L.A, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, bPos2); gl.enableVertexAttribArray(L.B); gl.vertexAttribPointer(L.B, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, bRnd); gl.enableVertexAttribArray(L.R); gl.vertexAttribPointer(L.R, 1, gl.FLOAT, false, 0, 0); };
+      const COL = {off:[.37,.88,1], idle:[.37,.88,1], listening:[.45,1,.82], thinking:[.5,.62,1], searching:[1,.72,.3], speaking:[.55,.92,1], error:[1,.3,.2]};
+      let col = [.37,.88,1], fit = {x:0, y:.1, hw:2, hh:1.6}, fitN = 0;
+      const EXT = {text:[1.6,.72], galaxie:[1.75,1.05], helix:[.72,1.45], erde:[1.4,1.15], saturn:[1.6,.95], welle:[1.75,.9], atom:[1.2,1.2], herz:[1.2,1.2]};
+      const measure = () => { const r = $('.center').getBoundingClientRect(); if (r.width < 10 || r.height < 10) return;
+        const asp = W / H; fit = {x:(r.left + r.width / 2) / W * 2 - 1, y:1 - (r.top + r.height * .47) / H * 2, hw:(r.width / W) * 4.4 * asp / 2.414, hh:(r.height / H) * 4.4 / 2.414 * .86}; };
+      function size(){ dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; gl.viewport(0, 0, cv.width, cv.height); }
+      addEventListener('resize', size); size();
+      gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(.008, .024, .035, 1);
+      viz.ok = true; $('#shapeName').textContent = 'KUGEL';
+      function frame(now){
+        const t = now / 1000;
+        if (mix < 1) mix = Math.min(1, (now - mixT0) / mixDur);
+        const tc = COL[state] || COL.idle; col = col.map((v, i) => v + (tc[i] - v) * .05);
+        const spinT = {thinking:.03, searching:.04, listening:.008, speaking:.006}[state] || .0035;
+        viz.spin += (spinT - viz.spin) * .04;
+        if (textMode && state !== 'thinking' && state !== 'searching') { const tgt = Math.round(viz.rotY / 6.283) * 6.283 + Math.sin(t * .6) * .18; viz.rotY += (tgt - viz.rotY) * .05; }
+        else viz.rotY += viz.spin;
+        if (state === 'speaking') viz.target = Math.max(viz.target * .9, .45 + R() * .35);
+        else if (state === 'listening') viz.target = Math.max(viz.target * .9, .3);
+        else if (state === 'thinking' || state === 'searching') viz.target = .4;
+        else viz.target *= .95;
+        viz.energy += (viz.target - viz.energy) * .12; viz.pulse *= .92;
+        const E = Math.min(1.4, viz.energy + viz.pulse);
+        document.documentElement.style.setProperty('--e', Math.min(1, E).toFixed(3));
+        const aspect = W / H, F = 2.414, dist = 4.4;
+        if (fitN++ % 15 === 0) measure();
+        const ex = EXT[viz.shape] || [1.3, 1.3], scale = Math.max(.35, Math.min(1.15, fit.hw / ex[0], fit.hh / ex[1]));
+        gl.uniform2f(u.uOff, fit.x, fit.y);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.uniform1f(u.uTime, t); gl.uniform1f(u.uDist, dist); gl.uniform1f(u.uAspect, aspect); gl.uniform1f(u.uF, F);
+        gl.uniform3fv(u.uCol, col);
+        // Staub
+        bind(bDust, bDust, bDustR);
+        gl.uniform1f(u.uMix, 1); gl.uniform1f(u.uEnergy, 0); gl.uniform1f(u.uScale, 1); gl.uniform1f(u.uRotY, Math.sin(t * .05) * .25); gl.uniform1f(u.uTilt, .05);
+        gl.uniform1f(u.uSize, Math.max(2.5, H / 260) * dpr * 3.2); gl.uniform1f(u.uAlpha, .32);
+        gl.drawArrays(gl.POINTS, 0, DUST);
+        // Hauptwolke
+        bind(bA, bB, bR);
+        gl.uniform1f(u.uMix, mix); gl.uniform1f(u.uEnergy, E); gl.uniform1f(u.uScale, scale * (1 + E * .04)); gl.uniform1f(u.uRotY, viz.rotY);
+        gl.uniform1f(u.uTilt, textMode ? .04 : .32 + Math.sin(t * .25) * .1);
+        gl.uniform1f(u.uSize, Math.max(2.6, Math.min(W, H) / 190) * dpr * 4.4 * (textMode ? .85 : 1)); gl.uniform1f(u.uAlpha, .62 + E * .3);
+        gl.drawArrays(gl.POINTS, 0, N);
+        requestAnimationFrame(frame);
+      }
+      mixT0 = performance.now(); mixDur = 99999999; // wartet auf Aktivierung
+      viz.ignite = () => { mixT0 = performance.now(); mixDur = 2600; };
+      requestAnimationFrame(frame);
+    } catch(e) { console.warn('WebGL-Fehler', e); }
+  }
+  if (!viz.ok) { viz.morph = () => {}; viz.ignite = () => {}; }
+}
+
+/* ===================== HUD-Animationen ===================== */
+{
+  const strip = $('#strip'); strip.innerHTML = Array.from({length:80}, (_, i) => `<span>${String(((i - 24) * 15 % 360 + 360) % 360).padStart(3, '0')}°</span>`).join('');
+  const specL = $('#specL'), specR = $('#specR');
+  for (let i = 0; i < 26; i++) { specL.appendChild(el('i')); specR.appendChild(el('i')); }
+  const barsL = [...specL.children].reverse(), barsR = [...specR.children];
+  const stream = $('#stream'), hex = () => Array.from({length:4}, () => (Math.random() * 65535 | 0).toString(16).toUpperCase().padStart(4, '0')).join(' ');
+  for (let i = 0; i < 14; i++) stream.appendChild(el('div', '', hex()));
+  let n = 0;
+  setInterval(() => {
+    const E = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--e')) || 0;
+    const deg = ((viz.rotY * 180 / Math.PI) % 360 + 360) % 360;
+    strip.style.transform = `translateX(${-deg / 15 * 60 - 30 - 24 * 60}px)`;
+    [barsL, barsR].forEach(arr => arr.forEach((b, i) => { const f = 1 - i / arr.length;
+      b.style.height = (6 + (E * 90 * f * (.4 + Math.random() * .6)) + (state === 'idle' ? Math.sin(Date.now() / 400 + i) * 4 + 4 : 0)) + '%'; }));
+    if (++n % 3 === 0) { stream.appendChild(el('div', '', hex())); stream.firstChild.remove(); }
+    $('#tgtB').textContent = deg.toFixed(3).padStart(7, '0');
+  }, 80);
+}
+function tick(){
+  const d = new Date();
+  $('#clock').textContent = d.toLocaleDateString('de-DE', {weekday:'short', day:'2-digit', month:'2-digit'}).toUpperCase() + '  ' + d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  $('#memCount').textContent = memory.length; $('#tok').textContent = tokens.toLocaleString('de-DE');
+}
+setInterval(tick, 1000); tick();
+
+/* ===================== Untertitel & Verlauf ===================== */
+let typeJob = 0;
+async function typeOut(text){
+  const job = ++typeJob, n = $('#subAi'); n.textContent = '';
+  if (calm) { n.textContent = text; return; }
+  for (let i = 0; i < text.length; i++) { if (job !== typeJob) return; n.textContent = text.slice(0, i + 1); await sleep(20); }
+}
+function histAdd(cls, text){
+  const h = $('#hist'); h.querySelector('.sys:only-child')?.remove();
+  const m = el('div', 'm ' + cls, text); h.appendChild(m); m.scrollIntoView({block:'end'});
+}
+$('#histBtn').onclick = () => $('#drawer').classList.add('open');
+$('#histClose').onclick = () => $('#drawer').classList.remove('open');
+
+/* ===================== Hologramm-Tafeln ===================== */
+function countUp(node, target, suffix){
+  const s = String(target), num = parseFloat(s.replace(',', '.'));
+  if (!isFinite(num) || calm || /[^\d.,\-\s]/.test(s)) { node.textContent = s + suffix; return; }
+  const dec = (s.split(/[.,]/)[1] || '').length, t0 = performance.now();
+  const step = now => { const k = Math.min(1, (now - t0) / 1200), e = 1 - Math.pow(1 - k, 3);
+    node.textContent = (num * e).toLocaleString('de-DE', {minimumFractionDigits: dec, maximumFractionDigits: dec}) + suffix;
+    if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function hologram(d){
+  const typ = d.typ || 'liste', p = el('article', 'holo');
+  p.append(el('div', 'lines'), el('div', 'scan'), el('div', 'edge'));
+  const hh = el('div', 'hh'), hd = el('div');
+  if (d.untertitel) hd.appendChild(el('small', '', d.untertitel));
+  hd.appendChild(el('h3', '', d.titel || 'Information'));
+  const xb = el('button', 'x', '✕'); xb.setAttribute('aria-label', 'Schließen'); xb.onclick = () => p.remove();
+  hh.append(hd, xb); p.appendChild(hh);
+  const pts = (d.punkte || []).map(String), vals = d.werte || [];
+  if (typ === 'zahlen') {
+    const g = el('div', 'stats');
+    vals.forEach((v, i) => { const s = el('div', 'stat it'); s.style.setProperty('--i', i);
+      const b = el('b'); s.append(b, el('span', '', v.label || '')); g.appendChild(s);
+      setTimeout(() => countUp(b, v.wert ?? '', v.einheit ? ' ' + v.einheit : ''), 380 + i * 110); });
+    p.appendChild(g);
+  } else if (typ === 'balken') {
+    const g = el('div', 'bars'), max = Math.max(...vals.map(v => Math.abs(Number(v.wert)) || 0), 1e-9);
+    vals.forEach((v, i) => { const r = el('div', 'brow it'); r.style.setProperty('--i', i);
+      const tr = el('div', 'tr'), fill = el('i'); tr.appendChild(fill);
+      const wv = typeof v.wert === 'number' ? v.wert.toLocaleString('de-DE') : (v.wert ?? '');
+      r.append(el('span', '', v.label || ''), tr, el('em', '', wv + (v.einheit ? ' ' + v.einheit : '')));
+      g.appendChild(r); setTimeout(() => fill.style.width = (Math.abs(Number(v.wert)) / max * 100) + '%', 420 + i * 110); });
+    p.appendChild(g);
+  } else if (typ === 'vergleich') {
+    const wrap = el('div', 'scroll'), t = el('table'), tr0 = el('tr'), thd = el('thead'), tb = el('tbody');
+    (d.spalten || []).forEach(s => tr0.appendChild(el('th', '', s))); thd.appendChild(tr0);
+    (d.zeilen || []).forEach((z, i) => { const tr = el('tr', 'it'); tr.style.setProperty('--i', i);
+      (z || []).forEach(cell => tr.appendChild(el('td', '', cell))); tb.appendChild(tr); });
+    t.append(thd, tb); wrap.appendChild(t); p.appendChild(wrap);
+  } else if (typ === 'text') {
+    pts.forEach((s, i) => { const q = el('p', 'it', s); q.style.setProperty('--i', i); p.appendChild(q); });
+  } else {
+    const L = el(typ === 'schritte' ? 'ol' : 'ul');
+    pts.forEach((s, i) => { const li = el('li', 'it'); li.style.setProperty('--i', i);
+      li.appendChild(typ === 'schritte' ? el('span', '', s) : document.createTextNode(s)); L.appendChild(li); });
+    p.appendChild(L);
+  }
+  if (d.link && /^https:\/\//.test(d.link.url || '')) {
+    const a = el('a', 'link it', '↗ ' + (d.link.titel || 'Öffnen')); a.href = d.link.url; a.target = '_blank'; a.rel = 'noopener';
+    a.style.setProperty('--i', pts.length + vals.length); a.style.marginTop = '12px'; p.appendChild(a);
+  }
+  $('#holos').prepend(p); $('#holos').scrollTop = 0;
+  while ($('#holos').children.length > 8) $('#holos').lastChild.remove();
+  viz.pulse = .6; fx('holo');
+}
+function sourcesPanel(list){
+  const p = $('#holos').firstElementChild; if (!list.length || !p) return;
+  const s = el('div', 'src', 'Quellen: '); let n = 0;
+  for (const q of list) { if (n >= 3 || !/^https:\/\//.test(q.url)) continue;
+    const a = el('a', '', q.title || new URL(q.url).hostname); a.href = q.url; a.target = '_blank'; a.rel = 'noopener';
+    if (n++) s.appendChild(document.createTextNode(' · ')); s.appendChild(a); }
+  if (n) p.appendChild(s);
+}
+
+/* ===================== Gedächtnis & Timer ===================== */
+function saveMem(){ store.set('memory', memory); renderMemList(); tick(); }
+function renderMemList(){
+  const ul = $('#memList'); ul.innerHTML = '';
+  if (!memory.length) ul.appendChild(el('li', '', 'Noch nichts gespeichert.'));
+  memory.forEach((m, i) => { const li = el('li'), b = el('button', 'x', '✕'); b.setAttribute('aria-label', 'Vergessen');
+    b.onclick = () => { memory.splice(i, 1); saveMem(); }; li.append(el('span', '', m), b); ul.appendChild(li); });
+}
+const fmt = ms => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+
+/* ===================== Stimme ===================== */
+let voices = [];
+function loadVoices(){
+  voices = (speechSynthesis.getVoices() || []).filter(v => /^de/i.test(v.lang));
+  const rank = v => (/premium|enhanced|erweitert|siri/i.test(v.name) ? 0 : 1);
+  voices.sort((a, b) => rank(a) - rank(b));
+  const sel = $('#sVoice'); sel.innerHTML = '';
+  if (!voices.length) sel.appendChild(el('option', '', 'Standardstimme'));
+  voices.forEach(v => { const o = el('option', '', v.name + (rank(v) ? '' : ' ★')); o.value = v.voiceURI; sel.appendChild(o); });
+  if (cfg.voice) sel.value = cfg.voice;
+}
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+const pickVoice = () => voices.find(v => v.voiceURI === cfg.voice) || voices[0] || null;
+function speak(text){
+  return new Promise(res => {
+    if (cfg.mute || !('speechSynthesis' in window) || !text) return res();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/https?:\/\/\S+/g, ''));
+    u.lang = 'de-DE'; u.rate = cfg.rate; u.pitch = .95; const v = pickVoice(); if (v) u.voice = v;
+    let done = false; const fin = () => { if (!done) { done = true; clearTimeout(guard); res(); } };
+    const guard = setTimeout(fin, 6000 + text.length * 110 / cfg.rate);
+    u.onstart = () => setState('speaking');
+    u.onboundary = () => { viz.pulse = Math.min(.7, viz.pulse + .3); };
+    u.onend = u.onerror = fin;
+    speechSynthesis.speak(u);
+  });
+}
+const stopSpeaking = () => { try { speechSynthesis.cancel(); } catch(e){} };
+
+/* ===================== Ohren ===================== */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, heard = '';
+function listen(fromAuto){
+  if (!SR) { $('#subAi').textContent = 'Dieser Browser kann nicht zuhören. Öffne Jarvis in Safari – oder tippe auf die Tastatur.'; return; }
+  if (state === 'listening') { rec?.stop(); return; }
+  if (busy) return;
+  stopSpeaking(); heard = '';
+  rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.onstart = () => { setState('listening'); fx('on'); $('#subYou').textContent = '…'; };
+  rec.onresult = e => {
+    let fin = '', tmp = '';
+    for (const r of e.results) (r.isFinal ? (fin += r[0].transcript) : (tmp += r[0].transcript));
+    heard = (fin || tmp).trim(); $('#subYou').textContent = heard ? '„' + heard + '“' : '…';
+    viz.pulse = Math.min(.8, viz.pulse + .35);
+  };
+  rec.onerror = e => {
+    const msg = {
+      'not-allowed': 'Ich darf das Mikrofon nicht benutzen. iPad: Einstellungen → Apps → Safari → Mikrofon → Erlauben, dann neu laden.',
+      'service-not-allowed': 'Spracherkennung ist aus. iPad: Einstellungen → Allgemein → Tastatur → Diktierfunktion einschalten.',
+      'network': 'Für die Spracherkennung brauche ich Internet.',
+      'audio-capture': 'Kein Mikrofon gefunden.'
+    }[e.error];
+    if (msg && !fromAuto) { $('#subAi').textContent = msg; setState('error'); setTimeout(() => state === 'error' && setState('idle'), 3500); }
+  };
+  rec.onend = () => {
+    rec = null;
+    if (heard) { fx('off'); ask(heard); }
+    else if (state === 'listening') { setState('idle'); $('#subYou').textContent = ''; }
+  };
+  try { rec.start(); } catch(e) { setState('idle'); }
+}
+$('#micBtn').onclick = () => { if (state === 'speaking') { stopSpeaking(); setState('idle'); } else listen(false); };
+$('#gl').onclick = () => { if (state === 'speaking') { stopSpeaking(); setState('idle'); } else if (state !== 'off') listen(false); };
+$('#kbBtn').onclick = () => { const t = $('#typer'); t.classList.toggle('on'); if (t.classList.contains('on')) $('#tin').focus(); };
+$('#typer').onsubmit = e => { e.preventDefault(); const v = $('#tin').value.trim(); $('#tin').value = ''; if (v) { $('#subYou').textContent = '„' + v + '“'; ask(v); } };
+
+/* ===================== Werkzeuge ===================== */
+let shapeReset = 0;
+const TOOLS = [
+  {name:'form_zeigen', description:'Verwandelt die große Partikelwolke in der Mitte des Bildschirms. Nutze das bei JEDER Antwort, passend zum Thema: "galaxie" (Weltall, Sterne, Zukunft, große Ideen), "erde" (Wetter, Orte, Reisen, Länder, Nachrichten), "saturn" (Planeten, Astronomie), "helix" (Biologie, Medizin, Gesundheit, Wissenschaft), "atom" (Physik, Chemie, Technik, Energie), "herz" (Liebe, Gefühle, Gesundheit, Freundschaft), "wuerfel" (Spiele, Mathe, Bauen, Logik), "welle" (Musik, Klang, Meer, Daten), "kugel" (neutral), oder "text" mit einem sehr kurzen Wort/Zahl (max. 10 Zeichen) wie "7°C", "23:45", "42", "HALLO", einem Namen oder Ergebnis. Bei einer zentralen Zahl/einem Ergebnis ist "text" am eindrucksvollsten.',
+   input_schema:{type:'object', properties:{form:{type:'string', enum:Object.keys(SHAPES)}, text:{type:'string', description:'Nur bei form "text": max. 10 Zeichen'}}, required:['form']},
+   run: ({form, text}) => { viz.morph(form, text); clearTimeout(shapeReset); return 'Form: ' + form; }},
+  {name:'hologramm_zeigen', description:'Blendet eine animierte Hologramm-Tafel mit Details ein. Nutze das bei fast jeder inhaltlichen Antwort, gern 1–3 Tafeln. typ: "liste" (punkte), "schritte" (punkte als Anleitung), "text" (punkte als kurze Absätze), "zahlen" (werte als große Kennzahlen), "balken" (werte als Balkendiagramm; wert ist eine Zahl), "vergleich" (spalten + zeilen als Tabelle). Optional link {titel,url} für einen Button.',
+   input_schema:{type:'object', properties:{
+     titel:{type:'string'}, untertitel:{type:'string', description:'Kurze Kategorie in Großbuchstaben, z. B. "ASTRONOMIE"'},
+     typ:{type:'string', enum:['liste','schritte','text','zahlen','balken','vergleich']},
+     punkte:{type:'array', items:{type:'string'}},
+     werte:{type:'array', items:{type:'object', properties:{label:{type:'string'}, wert:{type:['number','string']}, einheit:{type:'string'}}}},
+     spalten:{type:'array', items:{type:'string'}},
+     zeilen:{type:'array', items:{type:'array', items:{type:'string'}}},
+     link:{type:'object', properties:{titel:{type:'string'}, url:{type:'string'}}}
+   }, required:['titel','typ']},
+   run: d => { hologram(d); return 'Angezeigt.'; }},
+  {name:'uhrzeit', description:'Aktuelles Datum, Wochentag und Uhrzeit beim Nutzer.', input_schema:{type:'object', properties:{}},
+   run: () => new Date().toLocaleString('de-DE', {weekday:'long', day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit'})},
+  {name:'timer_stellen', description:'Stellt einen Timer. Nach Ablauf ertönt ein Signal und die Nachricht wird gesagt und angezeigt.',
+   input_schema:{type:'object', properties:{sekunden:{type:'integer'}, nachricht:{type:'string'}}, required:['sekunden']},
+   run: ({sekunden, nachricht}) => {
+     const ms = Math.max(1, Number(sekunden)) * 1000, msg = nachricht || 'Ihr Timer ist abgelaufen.';
+     const t = {end: Date.now() + ms, label: msg};
+     t.id = setTimeout(async () => { timers = timers.filter(o => o !== t); fx('alarm'); setTimeout(() => fx('alarm'), 600);
+       viz.morph('text', 'ZEIT!'); hologram({titel: msg, untertitel: 'TIMER ABGELAUFEN', typ: 'text', punkte: []}); histAdd('ai', '⏰ ' + msg); typeOut(msg);
+       if (!busy && state !== 'listening') { await speak(msg); setState('idle'); } }, ms);
+     timers.push(t);
+     hologram({titel: 'Timer gestartet', untertitel: 'COUNTDOWN', typ: 'zahlen', werte: [{label: msg, wert: fmt(ms)}]});
+     return 'Timer läuft: ' + fmt(ms);
+   }},
+  {name:'timer_liste', description:'Listet laufende Timer mit Restzeit.', input_schema:{type:'object', properties:{}},
+   run: () => timers.length ? timers.map(t => fmt(t.end - Date.now()) + ' – ' + t.label).join('\n') : 'Keine Timer aktiv.'},
+  {name:'merken', description:'Speichert dauerhaft einen Fakt über den Nutzer (Name, Vorlieben, Gewohnheiten, Wichtiges).',
+   input_schema:{type:'object', properties:{fakt:{type:'string'}}, required:['fakt']},
+   run: ({fakt}) => { memory.push(String(fakt).slice(0, 300)); saveMem(); return 'Gespeichert.'; }},
+  {name:'vergessen', description:'Löscht gespeicherte Fakten, die den Suchbegriff enthalten.',
+   input_schema:{type:'object', properties:{suchbegriff:{type:'string'}}, required:['suchbegriff']},
+   run: ({suchbegriff}) => { const q = String(suchbegriff).toLowerCase(), n = memory.length;
+     memory = memory.filter(m => !m.toLowerCase().includes(q)); saveMem(); return (n - memory.length) + ' gelöscht.'; }}
+];
+
+function systemPrompt(){
+  const addr = cfg.name || 'Sir';
+  const known = memory.length ? memory.map(m => '- ' + m).join('\n') : '- (noch nichts)';
+  return `Du bist JARVIS, der persönliche KI-Assistent von ${addr} – wie Jarvis aus Iron Man: höflich, souverän, trocken-britischer Humor, extrem kompetent und loyal.
+Jetzt ist ${new Date().toLocaleString('de-DE', {weekday:'long', day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit'})} (Zeitzone Europe/Berlin).
+
+SPRECHEN: Dein Text wird laut vorgelesen. Antworte gesprochen, kurz und natürlich: 1–3 Sätze. Kein Markdown, keine Listen, keine Emojis, keine URLs, keine Sternchen. Sprich den Nutzer mit "${addr}" an.
+
+SHOW: Du steuerst ein spektakuläres Helm-HUD. Bei JEDER Antwort:
+1) form_zeigen: verwandle die Partikelwolke passend zum Thema (bei einer zentralen Zahl oder einem kurzen Ergebnis als "text").
+2) hologramm_zeigen: blende die Details als Tafeln ein (Fakten, Listen, Schritte, Zahlen, Vergleiche, Rezepte, Pläne, Wetter …), oft 2–3 Tafeln mit passenden Typen.
+Rufe die Werkzeuge möglichst gleichzeitig auf. Gesprochen fasst du nur das Wichtigste zusammen.
+
+WEBSUCHE: ${webOK && cfg.web ? 'Für Aktuelles (Wetter, Nachrichten, Preise, Sport, Öffnungszeiten, Ereignisse) nutze web_search und zeige die Ergebnisse als Hologramm.' : 'Websuche ist aus. Sag ehrlich, wenn du etwas Aktuelles nicht weißt.'}
+
+GEDÄCHTNIS: Erzählt der Nutzer etwas Persönliches, das später nützlich ist, speichere es mit merken. Bekanntes über den Nutzer:
+${known}`;
+}
+
+/* ===================== Claude ===================== */
+async function callClaude(){
+  const tools = TOOLS.map(({name, description, input_schema}) => ({name, description, input_schema}));
+  if (cfg.web && webOK) tools.push({type:'web_search_20250305', name:'web_search', max_uses:3, user_location:{type:'approximate', country:'DE', timezone:'Europe/Berlin'}});
+  const t0 = performance.now();
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method:'POST',
+    headers:{'content-type':'application/json', 'x-api-key':cfg.key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify({model:cfg.model, max_tokens:2500, system:systemPrompt(), tools, messages:convo})
+  });
+  const j = await r.json().catch(() => ({}));
+  $('#lat').textContent = Math.round(performance.now() - t0).toLocaleString('de-DE') + ' ms';
+  if (!r.ok) {
+    const m = j?.error?.message || ('HTTP ' + r.status);
+    if (cfg.web && webOK && /web.?search/i.test(m)) { webOK = false; return callClaude(); }
+    const e = new Error(m); e.status = r.status; throw e;
+  }
+  if (j.usage) { tokens += (j.usage.input_tokens || 0) + (j.usage.output_tokens || 0); store.set('tokens', tokens); tick(); }
+  return j;
+}
+function trimConvo(){
+  while (convo.length > 28) convo.shift();
+  while (convo.length && !(convo[0].role === 'user' && typeof convo[0].content === 'string')) convo.shift();
+}
+
+const THINK = ['Analysiere', 'Greife auf Datenbanken zu', 'Berechne', 'Verknüpfe Informationen'];
+async function ask(text){
+  if (busy || !text) return;
+  if (!cfg.key) { openSettings(); return; }
+  busy = true; histAdd('me', text);
+  const snapshot = convo.slice();
+  convo.push({role:'user', content:text}); trimConvo();
+  let ti = 0; setState('thinking', THINK[0]);
+  const thinkTimer = setInterval(() => { if (state === 'thinking') setState('thinking', THINK[++ti % THINK.length]); }, 1600);
+  $('#subAi').textContent = '';
+  let answer = '';
+  try {
+    for (let round = 0; round < 8; round++) {
+      const res = await callClaude();
+      convo.push({role:'assistant', content:res.content});
+      const srcs = [];
+      for (const b of res.content) {
+        if (b.type === 'server_tool_use') setState('searching');
+        if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) b.content.forEach(x => x.url && srcs.push({url:x.url, title:x.title}));
+      }
+      if (res.stop_reason === 'pause_turn') continue;
+      if (res.stop_reason === 'tool_use') {
+        setState('thinking', THINK[++ti % THINK.length]);
+        const results = [];
+        for (const b of res.content) if (b.type === 'tool_use') {
+          const tool = TOOLS.find(t => t.name === b.name); let out;
+          try { out = tool ? String(tool.run(b.input || {})) : 'Unbekanntes Werkzeug.'; } catch(e) { out = 'Fehler: ' + e.message; }
+          results.push({type:'tool_result', tool_use_id:b.id, content:out});
+          await sleep(160);
+        }
+        convo.push({role:'user', content:results});
+        continue;
+      }
+      answer = res.content.filter(b => b.type === 'text').map(b => b.text).join(' ').replace(/\s+/g, ' ').trim();
+      sourcesPanel(srcs);
+      break;
+    }
+    clearInterval(thinkTimer);
+    answer = answer || 'Erledigt.';
+    histAdd('ai', answer); fx('done');
+    busy = false;
+    typeOut(answer);
+    await speak(answer);
+    setState('idle');
+    clearTimeout(shapeReset); shapeReset = setTimeout(() => { if (state === 'idle') viz.morph('kugel'); }, 25000);
+    if (cfg.conv && !cfg.mute && SR) { await sleep(350); if (state === 'idle') listen(true); }
+  } catch(e) {
+    clearInterval(thinkTimer); convo = snapshot;
+    const msg = e.status === 401 ? 'Mein API-Key wird abgelehnt. Bitte prüfe ihn in den Einstellungen.'
+      : e.status === 400 && /credit|balance/i.test(e.message) ? 'Mein Guthaben ist leer. Bitte lade auf console.anthropic.com unter Billing Guthaben auf.'
+      : e.status === 429 ? 'Zu viele Anfragen auf einmal. Einen Moment bitte.'
+      : e.status >= 500 ? 'Die Claude-Server sind gerade überlastet. Versuch es gleich nochmal.'
+      : !navigator.onLine ? 'Ich habe keine Internetverbindung.'
+      : 'Störung: ' + e.message;
+    histAdd('sys', msg); $('#subAi').textContent = msg; setState('error'); fx('off');
+    setTimeout(() => state === 'error' && setState('idle'), 3500);
+  } finally { busy = false; clearInterval(thinkTimer); }
+}
+
+/* ===================== Einstellungen ===================== */
+function openSettings(){
+  $('#sKey').value = cfg.key; $('#sName').value = cfg.name; $('#sModel').value = cfg.model; $('#sRate').value = cfg.rate;
+  $('#sConv').checked = cfg.conv; $('#sWeb').checked = cfg.web; $('#sFx').checked = cfg.fx;
+  loadVoices(); renderMemList(); $('#setModal').classList.add('open');
+}
+function readSettings(){
+  Object.assign(cfg, {key: $('#sKey').value.trim(), name: $('#sName').value.trim(), model: $('#sModel').value, voice: $('#sVoice').value,
+    rate: Number($('#sRate').value) || 1, conv: $('#sConv').checked, web: $('#sWeb').checked, fx: $('#sFx').checked});
+  if (cfg.web) webOK = true;
+  store.set('cfg', cfg);
+}
+$('#setBtn').onclick = openSettings;
+$('#setModal').onclick = e => { if (e.target.id === 'setModal') $('#setModal').classList.remove('open'); };
+$('#sSave').onclick = () => { readSettings(); $('#setModal').classList.remove('open'); };
+$('#sTest').onclick = () => { readSettings(); const m = cfg.mute; cfg.mute = false; speak('Zu Ihren Diensten, ' + (cfg.name || 'Sir') + '.').then(() => { cfg.mute = m; setState('idle'); }); };
+$('#sForget').onclick = () => { memory = []; saveMem(); convo = []; $('#hist').innerHTML = ''; $('#holos').innerHTML = ''; };
+$('#muteBtn').setAttribute('aria-pressed', String(!cfg.mute));
+$('#muteBtn').onclick = e => { cfg.mute = !cfg.mute; store.set('cfg', cfg); e.currentTarget.setAttribute('aria-pressed', String(!cfg.mute)); if (cfg.mute) stopSpeaking(); };
+addEventListener('keydown', e => { if (e.key === 'Escape') { $('#setModal').classList.remove('open'); $('#drawer').classList.remove('open'); } });
+
+/* ===================== Aktivierung ===================== */
+if (!cfg.key) $('#setup').hidden = false;
+$('#goBtn').onclick = async () => {
+  if (!cfg.key) {
+    const k = $('#bKey').value.trim();
+    if (!/^sk-ant-/.test(k)) { $('#bKey').focus(); $('#bKey').style.borderColor = 'var(--red)'; return; }
+    cfg.key = k; store.set('cfg', cfg);
+  }
+  fx('boot');
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch(e){}
+  $('#boot').classList.add('off'); viz.ignite(); setState('thinking', 'Initialisiere');
+  const pre = $('#bootlog');
+  const lines = ['> JARVIS v4.0 // KALTSTART', '> Neuronales Netz ........ ONLINE', '> Partikel-Projektor ..... ' + (viz.ok ? 'ONLINE' : 'FEHLT'),
+    '> Akustische Sensoren .... ' + (SR ? 'ONLINE' : 'FEHLT'), '> Sprachsynthese ......... ONLINE', '> Websuche ............... ' + (cfg.web ? 'ONLINE' : 'AUS')];
+  for (const l of lines) { if (!calm) for (const ch of l) { pre.textContent += ch; if (ch !== '.') await sleep(8); } else pre.textContent += l;
+    pre.textContent += '\n'; fx('holo'); await sleep(calm ? 0 : 120); }
+  await sleep(500);
+  viz.morph('text', 'JARVIS'); setState('idle', 'Alle Systeme online');
+  await sleep(2600); pre.style.opacity = '0';
+  const h = new Date().getHours(), gruss = h < 5 ? 'Noch wach' : h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
+  const hi = `${gruss}, ${cfg.name || 'Sir'}. Alle Systeme sind online. Womit kann ich dienen?`;
+  viz.morph('kugel');
+  typeOut(hi); await speak(hi); setState('idle');
+  if (!SR) $('#typer').classList.add('on');
+};
+}
+</script>
+</body>
+</html>
